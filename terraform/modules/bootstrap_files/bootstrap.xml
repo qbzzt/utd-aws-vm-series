@@ -690,7 +690,7 @@
           </threats>
           <profiles>
             <virus>
-              <entry name="UTD-AV">
+              <entry name="AV">
                 <decoder>
                   <entry name="ftp">
                     <action>default</action>
