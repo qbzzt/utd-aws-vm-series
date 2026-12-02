@@ -57,6 +57,35 @@ function pick_product_code() {
     return 1
 }
 
+# PAN-OS 12.1 ignores mgmt-interface-swap on the firewall's first boot, so the
+# management interface comes up on the data ENI and can't be reached. Wait for
+# the first boot to finish, then stop and start the firewall once; on the
+# second boot the swap is applied.
+function restart_firewall_once() {
+    local token region fw_id
+    token=$(curl -sX PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+    region=$(curl -s -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/placement/region)
+    fw_id=$(aws ec2 describe-instances --region "$region" \
+            --filters "Name=tag:Name,Values=*vmseries01" Name=instance-state-name,Values=running \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+    [ -z "$fw_id" ] && { echo "Firewall instance not found, skipping restart"; return 1; }
+
+    # The first boot is done once PAN-OS management requests a DHCP lease
+    echo "Waiting for firewall ${fw_id} to finish its first boot (up to 45 minutes)"
+    for i in $(seq 1 90); do
+        aws ec2 get-console-output --region "$region" --instance-id "$fw_id" --latest \
+            --output text --query Output 2>/dev/null | grep -q 'DHCP: new ip' && break
+        sleep 30
+    done
+
+    echo "Restarting firewall ${fw_id} so the management interface swap takes effect"
+    aws ec2 stop-instances --region "$region" --instance-ids "$fw_id" >/dev/null
+    aws ec2 wait instance-stopped --region "$region" --instance-ids "$fw_id"
+    aws ec2 start-instances --region "$region" --instance-ids "$fw_id" >/dev/null
+    aws ec2 wait instance-running --region "$region" --instance-ids "$fw_id"
+    echo "Firewall ${fw_id} restarted"
+}
+
 function deploy_vmseries_lab() {
     # Assuming that this setup script is being run from the cloned github repo, changing the current working directory to one from where Terraform will deploy the lab resources.
     SCRIPT_DIR=$(dirname -- "$(readlink -f -- "$0")")
@@ -76,6 +105,7 @@ function deploy_vmseries_lab() {
     terraform apply -auto-approve -var="fw_product_code=[\"${PRODUCT_CODE}\"]"
 
     if [ $? -eq 0 ]; then
+        restart_firewall_once
         echo "AWS Zero Trust Reference Architecture with VM-Series Lab Deployment Completed successfully!"
     else
         echo "AWS Zero Trust Reference Architecture with VM-Series Lab Deployment Failed!"
