@@ -26,11 +26,12 @@ variable "management-vpc-routes" { default = [] }
 variable "panorama" { default = {} }
 
 variable "fw_version" { default = "" }
-variable "fw_instance_type" { default = "" }
 variable "fw_product_code" {
   type    = list(string)
   default = []
 }
+variable "fw_instance_type" { default = "" }
+
 variable "firewalls" { default = [] }
 variable "firewall-interfaces" { default = [] }
 variable "firewall-bootstrap_options" { default = {} }
@@ -48,3 +49,5 @@ variable "access-key"       { default = "" }
 variable "secret-key"       { default = "" }
 variable "region"           { default = "" }
 variable "ssh-key-name" { default = {} }
+# Key pair for the firewall only; setup.sh sets it so it can log in before the lab config loads
+variable "fw-ssh-key-name" { default = "" }

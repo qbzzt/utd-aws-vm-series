@@ -40,7 +40,7 @@ module "vm-series" {
   fw_version        = var.fw_version
   firewalls         = var.firewalls
   fw_interfaces     = var.firewall-interfaces
-  ssh_key_name      = module.security-vpc.ssh_key_name
+  ssh_key_name      = var.fw-ssh-key-name != "" ? var.fw-ssh-key-name : module.security-vpc.ssh_key_name
   prefix-name-tag   = var.prefix-name-tag
   vpc_name          = module.security-vpc.vpc_name
   vpc_id            = module.security-vpc.vpc_id
