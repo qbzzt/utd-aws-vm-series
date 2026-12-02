@@ -26,9 +26,11 @@ variable "management-vpc-routes" { default = [] }
 variable "panorama" { default = {} }
 
 variable "fw_version" { default = "" }
-variable "fw_product_code" { default = [] }
 variable "fw_instance_type" { default = "" }
-
+variable "fw_product_code" {
+  type    = list(string)
+  default = []
+}
 variable "firewalls" { default = [] }
 variable "firewall-interfaces" { default = [] }
 variable "firewall-bootstrap_options" { default = {} }
