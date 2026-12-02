@@ -232,7 +232,7 @@ resource "aws_instance" "vm-series" {
 
   tags          = merge({ Name = "${var.prefix-name-tag}${each.value.name}" }, var.global_tags)
 
-  user_data = base64encode(join(",", compact(concat(
+  user_data = base64encode(join("\n", compact(concat(
     [for k, v in merge(each.value.bootstrap_options, local.bootstrap_options) : "${k}=${v}"],
   ))))
 
