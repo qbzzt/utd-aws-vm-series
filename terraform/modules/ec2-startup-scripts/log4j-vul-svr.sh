@@ -18,9 +18,11 @@ sudo usermod -a -G docker ec2-user
 sudo docker info
 
 # Downloading and Running the Vulnerable App Server Demo App
-sudo docker container run -itd --restart always --name vul-app-1 -p 8080:8080 us-central1-docker.pkg.dev/panw-utd-public-cloud/utd-public-images/utd-cnsp/log4j-victim:1.0
-
-# Wait for 5 seconds
+sudo docker container run -itd --restart always --name vul-app-1 -p 8080:8080 \
+    --add-host att-svr:10.2.1.100 \
+    us-central1-docker.pkg.dev/panw-utd-public-cloud/utd-public-images/utd-cnsp/log4j-victim:1.0
+    
+# Wait
 sleep 20
 
 # Update the domain name of the attack server
