@@ -920,7 +920,7 @@
               <secondary>4.2.2.2</secondary>
             </servers>
           </dns-setting>
-          <login-banner>Welcome to the Palo Alto Networks Ultimate Test Drive workshop</login-banner>
+          <login-banner>Welcome to the Palo Alto Networks Immersion Day workshop</login-banner>
           <device-telemetry>
             <device-health-performance>yes</device-health-performance>
             <product-usage>yes</product-usage>
