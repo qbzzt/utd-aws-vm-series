@@ -11,7 +11,6 @@ tplname=
 dgname=
 dns-primary=169.254.169.254
 dns-secondary=4.2.2.2
-op-command-modes=mgmt-interface-swap
 plugin-op-commands=aws-gwlb-inspect:enable
 dhcp-send-hostname=yes
 dhcp-send-client-id=yes

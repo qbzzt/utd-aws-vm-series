@@ -13,7 +13,9 @@ locals {
 resource "aws_lb_target_group" "this" {
   protocol    = "GENEVE"
   vpc_id      = var.sec_vpc_id
-  target_type = "instance"
+  # Target the data ENI by IP, so it doesn't have to be the primary ENI and
+  # PAN-OS doesn't need mgmt-interface-swap
+  target_type = "ip"
   port        = "6081"
   name        = "${var.prefix_name_tag}${var.gateway_load_balancer.name}"
   health_check {
@@ -24,7 +26,7 @@ resource "aws_lb_target_group" "this" {
 
 resource "aws_lb_target_group_attachment" "this" {
   target_group_arn = aws_lb_target_group.this.arn
-  target_id        = var.firewall.id
+  target_id        = var.firewall_data_ip
 }
 
 resource "aws_lb" "this" {

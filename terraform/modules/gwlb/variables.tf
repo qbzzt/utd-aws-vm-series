@@ -7,3 +7,4 @@ variable "subnets_map" { default = {} }
 variable "sec_vpc_id" { default = "" }
 variable "vpcs" { default = {} }
 variable "firewall" { default = {} }
+variable "firewall_data_ip" { default = "" }

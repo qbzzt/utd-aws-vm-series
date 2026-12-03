@@ -64,6 +64,7 @@ module "gwlb" {
   gateway_load_balancer = var.gateway_load_balancer
   gateway_load_balancer_endpoints = var.gateway_load_balancer_endpoints
   firewall              = module.vm-series.firewall
+  firewall_data_ip      = module.vm-series.ngfw-data-ip
   subnets_map           = module.security-vpc.subnet_ids
   sec_vpc_id            = module.security-vpc.vpc_id
   vpcs                  = local.vpcs

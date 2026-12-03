@@ -1,3 +1,4 @@
+
 # cloud-init runs this script without a locale. The instance's AWS CLI (Python
 # 2.7) then fails to print output that contains non-ASCII characters, such as
 # the PAN-OS console log.
@@ -37,11 +38,6 @@ LAB_ADMIN_PASSWORD="Paloalto@1"
 # account isn't subscribed to fails with OptInRequired.
 FW_PRODUCT_CODES="e9yfvyj3uag5uo5j2hjikv74n hd44w1chf26uv4p52cdynb2o 6njl1pau431dv1qxipg63mvah"
 
-# SSH key pair used only by setup.sh to reach the firewall before its config is
-# loaded. The private key never leaves this instance.
-FW_KEY_NAME="vmseries-setup-key"
-FW_KEY_FILE="/home/ec2-user/aws-vm-series/terraform/vmseries/vmseries-setup-key"
-
 # Set AWS_DEFAULT_REGION and THIS_SUBNET from instance metadata
 function init_aws_env() {
     local token
@@ -74,96 +70,51 @@ function pick_product_code() {
     return 1
 }
 
-# Create the firewall's setup key locally and register it in AWS
-function create_fw_key() {
-    [ -f "$FW_KEY_FILE" ] || ssh-keygen -q -t rsa -b 4096 -N "" -f "$FW_KEY_FILE"
-    if ! aws ec2 describe-key-pairs --key-names "$FW_KEY_NAME" >/dev/null 2>&1; then
-        aws ec2 import-key-pair --key-name "$FW_KEY_NAME" \
-            --public-key-material "fileb://${FW_KEY_FILE}.pub" >/dev/null
-    fi
-}
-
-# PAN-OS 12.1 ignores mgmt-interface-swap on the firewall's first boot, so the
-# management interface comes up on the data ENI and can't be reached. Wait for
-# the first boot to finish, then stop and start the firewall once; on the
-# second boot the swap is applied.
-function restart_firewall_once() {
-    local fw_id=$1
-
-    # The first boot is done once PAN-OS management requests a DHCP lease. That
-    # check depends on reading the console log, which can fail with this
-    # instance's AWS CLI, so also stop waiting once the firewall has been up
-    # for 30 minutes (the first boot takes about 20).
-    local launch now
-    launch=$(date -d "$(aws ec2 describe-instances --instance-ids "$fw_id" \
-             --query 'Reservations[].Instances[].LaunchTime' --output text)" +%s)
-    echo "Waiting for firewall ${fw_id} to finish its first boot (up to 30 minutes after launch)"
-    while true; do
-        aws ec2 get-console-output --instance-id "$fw_id" --latest \
-            --output text --query Output 2>/dev/null | grep -q 'DHCP: new ip' && break
-        now=$(date +%s)
-        [ $((now - launch)) -ge 1800 ] && break
-        sleep 30
-    done
-
-    echo "Restarting firewall ${fw_id} so the management interface swap takes effect"
-    aws ec2 stop-instances --instance-ids "$fw_id" >/dev/null
-    aws ec2 wait instance-stopped --instance-ids "$fw_id"
-    aws ec2 start-instances --instance-ids "$fw_id" >/dev/null
-    aws ec2 wait instance-running --instance-ids "$fw_id"
-    echo "Firewall ${fw_id} restarted"
-}
-
-# Call the PAN-OS XML API. Usage: pan_api <type> [<cmd xml>]
+# Call the PAN-OS XML API. Usage: pan_api <type> <cmd xml>
 function pan_api() {
     curl -sk -m 120 -H "X-PAN-KEY: $PAN_KEY" "https://${FW_IP}/api/?type=$1" --data-urlencode "cmd=$2"
 }
 
-# Bootstrapping from S3 fails on the first boot because management is on the
-# data subnet then, and PAN-OS doesn't retry it. Load bootstrap.xml directly:
-# set the lab admin password over SSH, then import, load and commit the config
-# over the XML API.
-function load_lab_config() {
-    local bootstrap_xml="../modules/bootstrap_files/bootstrap.xml"
-    local phash out job result i pw_set=no
-    local ssh_opts="-i $FW_KEY_FILE -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10"
-    phash=$(grep -oP '(?<=<phash>)[^<]+' "$bootstrap_xml" | head -1)
-
-    echo "Setting the admin password on the firewall at ${FW_IP} (retries until PAN-OS is ready)"
-    for i in $(seq 1 40); do
-        out=$(printf '\n\nset cli pager off\nconfigure\nset mgt-config users admin phash "%s"\ncommit\nexit\nexit\n' "$phash" \
-              | timeout 300 ssh -tt $ssh_opts "admin@${FW_IP}" 2>&1)
-        echo "$out" | grep -q "Configuration committed successfully" && { pw_set=yes; break; }
+# Wait until the firewall accepts the lab admin login, which means it has
+# booted and loaded bootstrap.xml from S3
+function wait_for_firewall() {
+    local i
+    echo "Waiting for the firewall at ${FW_IP} to boot and load its bootstrap config (up to 40 minutes)"
+    for i in $(seq 1 80); do
+        PAN_KEY=$(curl -sk -m 20 "https://${FW_IP}/api/?type=keygen" --data-urlencode user=admin \
+                  --data-urlencode "password=${LAB_ADMIN_PASSWORD}" 2>/dev/null | grep -oP '(?<=<key>)[^<]+')
+        [ -n "$PAN_KEY" ] && { echo "Firewall is up with the lab configuration"; return 0; }
         sleep 30
     done
-    [ "$pw_set" = yes ] || { echo "Could not set the admin password over SSH"; return 1; }
+    echo "The firewall didn't accept the lab admin login; bootstrap may have failed"
+    return 1
+}
 
-    PAN_KEY=$(curl -sk -m 60 "https://${FW_IP}/api/?type=keygen" --data-urlencode user=admin \
-              --data-urlencode "password=${LAB_ADMIN_PASSWORD}" | grep -oP '(?<=<key>)[^<]+')
-    [ -z "$PAN_KEY" ] && { echo "Could not get an API key"; return 1; }
+# A pay-as-you-go firewall registers itself at boot. If that failed, fetch the
+# license now so content updates work.
+function license_firewall() {
+    local serial i
+    serial=$(pan_api op "<show><system><info></info></system></show>" | grep -oP '(?<=<serial>)[^<]+')
+    if [ -n "$serial" ] && [ "$serial" != "unknown" ]; then
+        echo "Firewall licensed (serial ${serial})"
+        return 0
+    fi
 
-    echo "Importing and loading bootstrap.xml"
-    curl -sk -m 120 -H "X-PAN-KEY: $PAN_KEY" -F "file=@${bootstrap_xml}" \
-        "https://${FW_IP}/api/?type=import&category=configuration" | grep -q 'status="success"' \
-        || { echo "Importing bootstrap.xml failed"; return 1; }
-    pan_api op "<load><config><from>bootstrap.xml</from></config></load>" | grep -q 'status="success"' \
-        || { echo "Loading bootstrap.xml failed"; return 1; }
-
-    echo "Committing the lab configuration"
-    job=$(pan_api commit "<commit></commit>" | grep -oP '(?<=<job>)[0-9]+')
-    [ -z "$job" ] && { echo "Commit did not start"; return 1; }
-    for i in $(seq 1 60); do
-        out=$(pan_api op "<show><jobs><id>${job}</id></jobs></show>")
-        echo "$out" | grep -q '<status>FIN</status>' && break
-        sleep 10
+    echo "Fetching the firewall's license"
+    pan_api op "<request><license><fetch></fetch></license></request>" >/dev/null
+    for i in $(seq 1 40); do
+        sleep 15
+        serial=$(pan_api op "<show><system><info></info></system></show>" | grep -oP '(?<=<serial>)[^<]+')
+        if [ -n "$serial" ] && [ "$serial" != "unknown" ]; then
+            echo "Firewall licensed (serial ${serial})"
+            return 0
+        fi
     done
-    result=$(echo "$out" | grep -oP '(?<=<result>)[A-Z]+' | head -1)
-    [ "$result" = "OK" ] || { echo "Commit failed:"; echo "$out"; return 1; }
-    echo "Lab configuration loaded"
+    echo "Firewall still has no serial number; run 'request license fetch' on it"
+    return 1
 }
 
 function deploy_vmseries_lab() {
-    local fw_id
     # Assuming that this setup script is being run from the cloned github repo, changing the current working directory to one from where Terraform will deploy the lab resources.
     SCRIPT_DIR=$(dirname -- "$(readlink -f -- "$0")")
     # pushd "${SCRIPT_DIR}/terraform/vmseries"
@@ -174,7 +125,6 @@ function deploy_vmseries_lab() {
     terraform init
 
     init_aws_env
-    create_fw_key
 
     # Pick a Marketplace listing this account is subscribed to
     PRODUCT_CODE=$(pick_product_code) || { echo "AWS Zero Trust Reference Architecture with VM-Series Lab Deployment Failed!"; exit 1; }
@@ -182,23 +132,17 @@ function deploy_vmseries_lab() {
 
     # Deploy resources
     echo "Deploying Resources required for Palo Alto Networks Reference Architecture for Zero Trust with VM-Series on AWS"
-    if ! terraform apply -auto-approve -var="fw_product_code=[\"${PRODUCT_CODE}\"]" -var="fw-ssh-key-name=${FW_KEY_NAME}"; then
+    if ! terraform apply -auto-approve -var="fw_product_code=[\"${PRODUCT_CODE}\"]"; then
         echo "AWS Zero Trust Reference Architecture with VM-Series Lab Deployment Failed!"
         exit 1
     fi
 
-    fw_id=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=*vmseries01" Name=instance-state-name,Values=running \
-            --query 'Reservations[].Instances[].InstanceId' --output text)
-    [ -z "$fw_id" ] && { echo "Firewall instance not found"; exit 1; }
-    FW_IP=$(aws ec2 describe-instances --instance-ids "$fw_id" \
-            --query 'Reservations[].Instances[].NetworkInterfaces[?Attachment.DeviceIndex==`1`].Association.PublicIp' --output text)
-
-    restart_firewall_once "$fw_id"
-    if ! load_lab_config; then
+    FW_IP=$(terraform output -raw FIREWALL_IP_ADDRESS | sed 's#https://##')
+    if ! wait_for_firewall; then
         echo "AWS Zero Trust Reference Architecture with VM-Series Lab Deployment Failed!"
         exit 1
     fi
+    license_firewall
 
     echo "AWS Zero Trust Reference Architecture with VM-Series Lab Deployment Completed successfully!"
     echo "Firewall: https://${FW_IP} (admin / ${LAB_ADMIN_PASSWORD})"

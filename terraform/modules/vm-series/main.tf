@@ -255,6 +255,10 @@ output "ngfw-data-eni" {
   value = aws_network_interface.this["vmseries01-data"].id
 }
 
+output "ngfw-data-ip" {
+  value = aws_network_interface.this["vmseries01-data"].private_ip
+}
+
 output "ngfw-mgmt-eni" {
   value = aws_network_interface.this["vmseries01-mgmt"].id
 }
