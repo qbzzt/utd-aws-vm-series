@@ -40,6 +40,18 @@ security-vpc-routes = {
     next_hop_type = "gateway_load_balancer_endpoint"
     next_hop_name = "gwlbe"
   },
+  # On the first boot PAN-OS 12.1 puts management on the data ENI. This route
+  # lets that boot reach S3 (bootstrap) and the license server through the NAT
+  # gateway. Inspected traffic returns to the GWLB inside the VPC, so it doesn't
+  # use this route.
+  sec-ngfw-data-out = {
+    name          = "ngfw-data-out"
+    vpc_name      = "sec-vpc"
+    route_table   = "ngfw-data-rt"
+    prefix        = "0.0.0.0/0"
+    next_hop_type = "nat_gateway"
+    next_hop_name = "natgw"
+  },
   sec-gwlbe-out = {
     name          = "gwlbe-out"
     vpc_name      = "sec-vpc"
