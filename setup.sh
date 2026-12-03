@@ -1,3 +1,7 @@
+# cloud-init runs this script without a locale. The instance's AWS CLI (Python
+# 2.7) then fails to print output that contains non-ASCII characters, such as
+# the PAN-OS console log.
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 PYTHONIOENCODING=utf-8
 
 function install_prerequisites() {
     sudo yum install -y jq
@@ -86,11 +90,19 @@ function create_fw_key() {
 function restart_firewall_once() {
     local fw_id=$1
 
-    # The first boot is done once PAN-OS management requests a DHCP lease
-    echo "Waiting for firewall ${fw_id} to finish its first boot (up to 45 minutes)"
-    for i in $(seq 1 90); do
+    # The first boot is done once PAN-OS management requests a DHCP lease. That
+    # check depends on reading the console log, which can fail with this
+    # instance's AWS CLI, so also stop waiting once the firewall has been up
+    # for 30 minutes (the first boot takes about 20).
+    local launch now
+    launch=$(date -d "$(aws ec2 describe-instances --instance-ids "$fw_id" \
+             --query 'Reservations[].Instances[].LaunchTime' --output text)" +%s)
+    echo "Waiting for firewall ${fw_id} to finish its first boot (up to 30 minutes after launch)"
+    while true; do
         aws ec2 get-console-output --instance-id "$fw_id" --latest \
             --output text --query Output 2>/dev/null | grep -q 'DHCP: new ip' && break
+        now=$(date +%s)
+        [ $((now - launch)) -ge 1800 ] && break
         sleep 30
     done
 
