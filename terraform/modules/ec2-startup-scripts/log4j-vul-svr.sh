@@ -18,7 +18,7 @@ sudo usermod -a -G docker ec2-user
 sudo docker info
 
 # Downloading and Running the Vulnerable App Server Demo App
-sudo docker container run -itd --rm --name vul-app-1 -p 8080:8080 us-central1-docker.pkg.dev/panw-utd-public-cloud/utd-public-images/utd-cnsp/log4j-victim:1.0
+sudo docker container run -itd --restart always --name vul-app-1 -p 8080:8080 us-central1-docker.pkg.dev/panw-utd-public-cloud/utd-public-images/utd-cnsp/log4j-victim:1.0
 
 # Wait for 5 seconds
 sleep 20
@@ -27,5 +27,5 @@ sleep 20
 sudo docker exec vul-app-1 /bin/sh -c 'echo "10.2.1.100 att-svr" >> /etc/hosts'
 
 # Run a docker container that's got js.html & phishing.html
-docker run -d -p 80:80 --name url-filtering-demo us-central1-docker.pkg.dev/panw-utd-public-cloud/utd-public-images/utd-aws/vm-series:url-filtering
+docker run -d -p 80:80 --restart always --name url-filtering-demo us-central1-docker.pkg.dev/panw-utd-public-cloud/utd-public-images/utd-aws/vm-series:url-filtering
 
