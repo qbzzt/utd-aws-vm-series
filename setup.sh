@@ -36,7 +36,7 @@ LAB_ADMIN_PASSWORD="Paloalto@1"
 # Marketplace listings to try, in order of preference. A new CloudShare account
 # is usually subscribed to only one of them, and launching from a listing the
 # account isn't subscribed to fails with OptInRequired.
-FW_PRODUCT_CODES="e9yfvyj3uag5uo5j2hjikv74n hd44w1chf26uv4p52cdynb2o 6njl1pau431dv1qxipg63mvah"
+FW_PRODUCT_CODES="hd44w1chf26uv4p52cdynb2o e9yfvyj3uag5uo5j2hjikv74n 6njl1pau431dv1qxipg63mvah"
 
 # Set AWS_DEFAULT_REGION and THIS_SUBNET from instance metadata
 function init_aws_env() {
